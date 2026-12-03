@@ -39,6 +39,7 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "  edgecat init [-out edgecat.yaml] [-lan|-docker] Generate a starter configuration file")
 	fmt.Fprintln(w, "  edgecat check [-config path] [-offline]         Validate config, storage, and upstreams")
 	fmt.Fprintln(w, "  edgecat ping [-config path | -url health_url]   Probe gateway /health (for Docker/systemd)")
+	fmt.Fprintln(w, "  edgecat memory <add|supersede|list|sweep|...>   Manage opt-in layered memory facts & dormancy")
 	fmt.Fprintln(w, "  edgecat version                                 Print version and build metadata")
 }
 

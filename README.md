@@ -119,6 +119,10 @@ Generate a starter configuration and run the built-in pre-flight check:
 
 # 3. Start the gateway (check build info via ./bin/edgecat version)
 ./bin/edgecat -config edgecat.yaml
+
+# Optional: Manage opt-in layered memory facts & scheduled dormancy sweeps (when memory.enabled: true)
+./bin/edgecat memory add -config edgecat.yaml -pinned "Always reply concisely"
+./bin/edgecat memory sweep -config edgecat.yaml -max-idle 720h
 ```
 
 ### Option B: Docker Compose (Home NAS / Mac mini / Homelab)

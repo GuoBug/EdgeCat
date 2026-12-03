@@ -88,6 +88,7 @@ memory:
 
 - **TTFT 故障放行（Fail-Open）**：`MutatePreMask` 零网络/零模型调用，且受 `query_timeout_ms`（默认 `50ms`）严格超时限制；读库超时或报错时仅记录日志并返回 `nil`。
 - **PreMask 隐私审查**：Zone 1 与 Zone 2 消息均在 `StagePreMask` 阶段注入，发出前仍统一受网关 PII 出境策略检查。
+- **零网络暴露面的内置 CLI 运维入口（`edgecat memory`）**：独立二进制及零 Shell 的 `scratch` 容器部署均可直接通过 `./edgecat memory <add|supersede|short-term|list|sweep|wake|quote-missing> -config edgecat.yaml`（或 `docker compose exec edgecat /edgecat memory ...`）完成事实写入、时序替代与 `cron` 休眠巡检，全程复用配置文件中的 `Masker` 与 `HMACSecret` 脱敏规约，无需在网关 HTTP 监听端口额外暴露写入接口。
 
 ---
 

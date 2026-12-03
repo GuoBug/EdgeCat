@@ -89,6 +89,7 @@ memory:
 
 - **Fail-Open TTFT Protection**: `MutatePreMask` runs under `context.WithTimeout(ctx, queryTimeout)` (default `50ms`) with zero network/LLM calls. Timeouts or SQLite errors log a warning and return `nil`.
 - **Pre-Mask PII Governance**: Both `[EdgeCat Pinned Rules]` and `[EdgeCat Dynamic Context]` are injected during `StagePreMask`, so EdgeCat's outbound PII policy still governs the assembled payload before upstream dispatch.
+- **Zero-HTTP-Surface CLI Operations (`edgecat memory`)**: Standalone binary and `FROM scratch` Docker deployments manage facts and scheduled maintenance directly via `./edgecat memory <add|supersede|short-term|list|sweep|wake|quote-missing> -config edgecat.yaml` (or `docker compose exec edgecat /edgecat memory ...`), reusing the configured `Masker` and `HMACSecret` without exposing write endpoints on the network listener.
 
 ---
 

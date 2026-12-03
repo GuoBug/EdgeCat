@@ -119,6 +119,10 @@ CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/edgecat ./cmd/edgecat
 
 # 3. 启动网关（查看版本可执行 ./bin/edgecat version）
 ./bin/edgecat -config edgecat.yaml
+
+# 可选：管理分层记忆常驻规则、事实替代与定时休眠巡检（开启 memory.enabled: true 时配合使用）
+./bin/edgecat memory add -config edgecat.yaml -pinned "技术回复保持精炼并附带文件行号"
+./bin/edgecat memory sweep -config edgecat.yaml -max-idle 720h
 ```
 
 ### 方式 B：Docker Compose 一键部署（家庭 NAS / Mac mini / 软路由）

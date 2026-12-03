@@ -927,6 +927,48 @@ func (p *Plugin) ListPinnedFacts(ctx context.Context, clientName string, limit i
 	return scanFacts(rows)
 }
 
+// ListFactsOptions controls optional lifecycle filters when listing facts for a client.
+type ListFactsOptions struct {
+	IncludeDormant    bool
+	IncludeSuperseded bool
+	Limit             int
+}
+
+// ListFacts returns long-term facts strictly scoped to clientName via the read-only pool,
+// ordered with pinned rules first (pinned DESC, id ASC).
+func (p *Plugin) ListFacts(ctx context.Context, clientName string, opts ListFactsOptions) ([]Fact, error) {
+	clientName = normalizeClient(clientName)
+	limit := opts.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+
+	var conds []string
+	conds = append(conds, "client_name = ?")
+	if !opts.IncludeSuperseded {
+		conds = append(conds, "valid_to IS NULL AND superseded_by IS NULL")
+	}
+	if !opts.IncludeDormant {
+		conds = append(conds, "dormant_reason = ''")
+	}
+
+	q := fmt.Sprintf(`
+		SELECT id, client_name, fact, tags, pinned, valid_to, superseded_by,
+		       dormant_reason, source_quote, last_served_at, served_count, created_at
+		FROM memory_facts
+		WHERE %s
+		ORDER BY pinned DESC, id ASC
+		LIMIT ?
+	`, strings.Join(conds, " AND "))
+
+	rows, err := p.readerDB.QueryContext(ctx, q, clientName, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanFacts(rows)
+}
+
 // AddShortTerm persists a TTL-bounded short-term summary scoped to clientName.
 func (p *Plugin) AddShortTerm(ctx context.Context, clientName, summary string, ttl time.Duration) (int64, error) {
 	clientName = normalizeClient(clientName)

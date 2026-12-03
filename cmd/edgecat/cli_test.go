@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -159,5 +160,108 @@ auth:
 	errBuf.Reset()
 	if code := runPing([]string{"-url", "http://127.0.0.1:1/health", "-timeout", "200"}, &out, &errBuf); code == 0 {
 		t.Fatal("expected ping against closed port to fail")
+	}
+}
+
+func TestRunMemory_EndToEndLifecycle_PIIProtection_And_MultiClientGuard(t *testing.T) {
+	tmp := t.TempDir()
+	lanCfgPath := filepath.Join(tmp, "lan.yaml")
+	var out, errBuf bytes.Buffer
+
+	if code := runInit([]string{"-out", lanCfgPath, "-lan"}, &out, &errBuf); code != 0 {
+		t.Fatalf("runInit -lan failed: %s", errBuf.String())
+	}
+
+	// Point memory.sqlite_path inside temp dir
+	memDBPath := filepath.Join(tmp, "memory.db")
+	raw, _ := os.ReadFile(lanCfgPath)
+	updated := strings.ReplaceAll(string(raw), `"data/edgecat_memory.db"`, `"`+filepath.ToSlash(memDBPath)+`"`)
+	_ = os.WriteFile(lanCfgPath, []byte(updated), 0600)
+
+	// 1. Multi-client config without explicit -client must fail closed (exit code 2)
+	out.Reset()
+	errBuf.Reset()
+	if code := runMemory([]string{"add", "-config", lanCfgPath, "某条未指定客户端的事实"}, &out, &errBuf); code != 2 {
+		t.Fatalf("expected exit code 2 when -client omitted on multi-client config, got %d: %s", code, errBuf.String())
+	}
+
+	// 2. Add pinned rule with PII -> verify PII is sanitized before storage
+	const rawPhone = "13800138000"
+	out.Reset()
+	errBuf.Reset()
+	if code := runMemory([]string{"add", "-config", lanCfgPath, "-client", "workstation", "-pinned", "-tags", "rule", "值班告警联系手机 " + rawPhone}, &out, &errBuf); code != 0 {
+		t.Fatalf("memory add pinned failed (%d): %s", code, errBuf.String())
+	}
+	if !strings.Contains(out.String(), "id=1") {
+		t.Fatalf("expected id=1 in output, got: %s", out.String())
+	}
+
+	// 3. Add unpinned fact (#2), supersede it (#2 -> #3), and add short-term summary
+	out.Reset()
+	errBuf.Reset()
+	if code := runMemory([]string{"add", "-config", lanCfgPath, "-client", "workstation", "网关旧端口是 5432"}, &out, &errBuf); code != 0 {
+		t.Fatalf("memory add #2 failed: %s", errBuf.String())
+	}
+	out.Reset()
+	errBuf.Reset()
+	if code := runMemory([]string{"supersede", "-config", lanCfgPath, "-client", "workstation", "-id", "2", "-quote", "adr-port-migration", "网关当前监听端口为 8080"}, &out, &errBuf); code != 0 {
+		t.Fatalf("memory supersede failed: %s", errBuf.String())
+	}
+	out.Reset()
+	errBuf.Reset()
+	if code := runMemory([]string{"short-term", "-config", lanCfgPath, "-client", "workstation", "-ttl", "15m", "正在执行 CLI 回归测试"}, &out, &errBuf); code != 0 {
+		t.Fatalf("memory short-term failed: %s", errBuf.String())
+	}
+
+	// 4. List JSON: verify zero plaintext PII, #2 superseded excluded, #1 + #3 + short-term present
+	out.Reset()
+	errBuf.Reset()
+	if code := runMemory([]string{"list", "-config", lanCfgPath, "-client", "workstation", "-json"}, &out, &errBuf); code != 0 {
+		t.Fatalf("memory list -json failed: %s", errBuf.String())
+	}
+	jsonStr := out.String()
+	if strings.Contains(jsonStr, rawPhone) {
+		t.Fatalf("plaintext phone leaked into CLI memory storage: %s", jsonStr)
+	}
+	var parsed struct {
+		Client    string `json:"client"`
+		Facts     []any  `json:"facts"`
+		ShortTerm []any  `json:"short_term"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &parsed); err != nil {
+		t.Fatalf("decode list json: %v", err)
+	}
+	if parsed.Client != "workstation" || len(parsed.Facts) != 2 || len(parsed.ShortTerm) != 1 {
+		t.Fatalf("unexpected list json payload: %s", jsonStr)
+	}
+
+	// 5. Query old keyword "5432" via CLI -> chases lineage to "8080"
+	out.Reset()
+	errBuf.Reset()
+	if code := runMemory([]string{"list", "-config", lanCfgPath, "-client", "workstation", "-query", "5432"}, &out, &errBuf); code != 0 {
+		t.Fatalf("memory list -query failed: %s", errBuf.String())
+	}
+	if !strings.Contains(out.String(), "8080") {
+		t.Fatalf("expected lineage chase to 8080 in query output, got: %s", out.String())
+	}
+
+	// 6. Quote-missing -> Wake -> Sweep maintenance flow
+	out.Reset()
+	errBuf.Reset()
+	if code := runMemory([]string{"quote-missing", "-config", lanCfgPath, "-client", "workstation", "-id", "3"}, &out, &errBuf); code != 0 {
+		t.Fatalf("memory quote-missing failed: %s", errBuf.String())
+	}
+	out.Reset()
+	errBuf.Reset()
+	if code := runMemory([]string{"wake", "-config", lanCfgPath, "-client", "workstation", "-id", "3"}, &out, &errBuf); code != 0 {
+		t.Fatalf("memory wake failed: %s", errBuf.String())
+	}
+	out.Reset()
+	errBuf.Reset()
+	if code := runMemory([]string{"sweep", "-config", lanCfgPath, "-max-idle", "720h"}, &out, &errBuf); code != 0 {
+		t.Fatalf("memory sweep failed: %s", errBuf.String())
+	}
+	if !strings.Contains(out.String(), "Maintenance complete") {
+		t.Fatalf("unexpected sweep output: %s", out.String())
 	}
 }

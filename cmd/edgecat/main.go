@@ -61,6 +61,8 @@ func main() {
 			os.Exit(runCheck(args[1:], os.Stdout, os.Stderr))
 		case "ping":
 			os.Exit(runPing(args[1:], os.Stdout, os.Stderr))
+		case "memory":
+			os.Exit(runMemory(args[1:], os.Stdout, os.Stderr))
 		case "serve":
 			args = args[1:]
 		}
